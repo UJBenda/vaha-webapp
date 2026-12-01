@@ -1,16 +1,14 @@
 import sys
-import os
 import re
-import logging
-
-# Potlačení zbytečných varování v terminálu
-logging.getLogger().setLevel(logging.ERROR)
-import warnings
-warnings.filterwarnings("ignore")
-
-os.environ['EASYOCR_MODULE_PATH'] = '/var/www/vaha/.easyocr_models'
 import cv2
-import easyocr
+import pytesseract
+
+# Rozpoznání SPZ přes Tesseract (ne EasyOCR/torch - ten potřebuje CPU s
+# AVX2, což tenhle server nemá, viz incident listopad 2026: EasyOCR
+# spadlo buď hned se SIGILL, nebo první stažení modelu z internetu viselo
+# hodiny. Tesseract je čistě skalární C/C++ bez SIMD nároků a natrénovaná
+# data (traineddata) jsou součástí balíčku tesseract-ocr - žádné stahování
+# za běhu.
 
 if len(sys.argv) < 2:
     print("CHYBA: Zadej cestu k fotce.")
@@ -22,43 +20,52 @@ image_path = sys.argv[1]
 # předává jen když je u kamery nastavená konkrétní oblast pro SPZ.
 crop = [float(a) for a in sys.argv[2:6]] if len(sys.argv) >= 6 else None
 
-reader = easyocr.Reader(['cs', 'en'], gpu=False, verbose=False)
+# Jen velká písmena, čísla a pomlčka - SPZ nic jiného neobsahuje, a
+# omezení abecedy Tesseractu dost pomáhá přesnosti.
+TESSERACT_CONFIG = '--psm 7 -c tessedit_char_whitelist=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-'
 
 try:
-    image_source = image_path
+    img = cv2.imread(image_path)
+    if img is None:
+        print(f"CHYBA: Nelze načíst obrázek {image_path}")
+        sys.exit(0)
+
     if crop is not None:
-        img = cv2.imread(image_path)
-        if img is None:
-            print(f"CHYBA: Nelze načíst obrázek {image_path}")
-            sys.exit(0)
         h, w = img.shape[:2]
         cx, cy, cw, ch = crop
         x1, y1 = int(cx * w), int(cy * h)
         x2, y2 = min(w, int((cx + cw) * w)), min(h, int((cy + ch) * h))
-        image_source = img[y1:y2, x1:x2]
+        img = img[y1:y2, x1:x2]
 
-    # paragraph=True nám zajistí, že to čte po řádcích/blocích
-    results = reader.readtext(image_source, detail=0, paragraph=True)
-    
+    # Předzpracování - Tesseract (na rozdíl od EasyOCR) potřebuje vysoký
+    # kontrast a ostré hrany, syrová barevná fotka z kamery mu nestačí.
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    # Zvětšení malého textu (SPZ bývá na snímku jen malá část obrazu).
+    gray = cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    gray = cv2.bilateralFilter(gray, 11, 17, 17)
+    _, thresh = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+    raw_text = pytesseract.image_to_string(thresh, config=TESSERACT_CONFIG)
+    lines = [l.strip() for l in raw_text.splitlines() if l.strip()]
+
     found_plate = ""
-    
-    for block in results:
+    for line in lines:
         # Vše na velká písmena a oprava typické chyby (písmeno O na nulu)
-        block = block.upper().replace('O', '0')
-        
-        # Hledáme vzor: 2-3 alfanumerické znaky, volitelná mezera, 4 znaky (čísla/písmena)
+        block = line.upper().replace('O', '0')
+
+        # Hledáme vzor: 2-3 alfanumerické znaky, volitelná mezera/pomlčka, 4 znaky (čísla/písmena)
         match = re.search(r'([0-9A-Z]{2,3})[\s\-]*([0-9A-Z]{4})', block)
-        
+
         if match:
             # Složíme to dohromady bez mezer
             found_plate = match.group(1) + match.group(2)
-            break 
+            break
 
     if found_plate:
         print(found_plate)
     else:
         print("NENALEZENO_DLE_FILTRU")
-        for t in results:
+        for t in lines:
             print(f"- {t}")
 
 except Exception as e:

@@ -10,7 +10,6 @@ spz.jpg
 test_fotka.jpg
 photos/
 stream/
-.easyocr_models/
 
 # Editorové/záložní soubory (např. omylem uložená kopie se suffixem data/času)
 *.php-[0-9]*

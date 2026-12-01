@@ -936,10 +936,16 @@ warn "v administraci zkontroluj 'docker compose logs -f' v /opt/mediamtx, jestli
 # ===========================================================
 
 info "Instaluji Python závislosti pro rozpoznání SPZ..."
-pip3 install --break-system-packages --quiet easyocr opencv-python-headless "qrcode[pil]" pillow numpy \
-    || warn "Instalace Python balíčků selhala - zkus ručně: pip3 install --break-system-packages easyocr opencv-python-headless qrcode[pil] pillow numpy"
-mkdir -p "$APP_DIR/.easyocr_models"
-ok "Python závislosti nainstalovány (modely EasyOCR se stáhnou při prvním použití)."
+# Tesseract (ne EasyOCR/torch) - viz incident listopad 2026: torch na
+# tomhle HW buď spadne se SIGILL (CPU bez AVX2), nebo první stažení
+# modelu z internetu viselo hodiny. Tesseract je čistě skalární
+# C/C++ bez SIMD nároků a natrénovaná data (traineddata) jsou součástí
+# balíčku tesseract-ocr - žádné stahování za běhu.
+apt-get install -y -qq tesseract-ocr \
+    || warn "Instalace tesseract-ocr selhala - zkus ručně: apt-get install tesseract-ocr"
+pip3 install --break-system-packages --quiet pytesseract opencv-python-headless "qrcode[pil]" pillow numpy \
+    || warn "Instalace Python balíčků selhala - zkus ručně: pip3 install --break-system-packages pytesseract opencv-python-headless qrcode[pil] pillow numpy"
+ok "Python závislosti a Tesseract nainstalovány."
 
 # ===========================================================
 # 12) Oprávnění

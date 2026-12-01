@@ -80,7 +80,7 @@ function takeSnapshot(string $rtspUrl, string $storagePath, string $webPrefix): 
 // ----- Rozpoznání SPZ -----
 // Podle lpr_mode kamery buď přes QR kód na vozidle (rychlé, spolehlivé -
 // viz read_qr.py, hledá payload ve tvaru "SPZ:xxxxxxx"), přes OCR
-// (EasyOCR - viz read_spz.py), nebo "both" - nejdřív QR, a pokud auto
+// (Tesseract - viz read_spz.py), nebo "both" - nejdřív QR, a pokud auto
 // nemá/nejde přečíst nálepku, spadne zpět na OCR.
 // $crop (nepovinné): ['x' => float, 'y' => float, 'width' => float, 'height' => float],
 // poměrné souřadnice 0..1 vůči celému snímku - viz cameras.ocr_crop_* a

@@ -188,14 +188,15 @@ sudo systemctl reload apache2
 ### 10. Python závislosti (OCR + QR rozpoznání SPZ)
 
 ```bash
-pip3 install easyocr opencv-python-headless "qrcode[pil]" pillow numpy
+apt-get install tesseract-ocr
+pip3 install pytesseract opencv-python-headless "qrcode[pil]" pillow numpy
 ```
 
-EasyOCR si při prvním spuštění stáhne modely do
-`/var/www/vaha/.easyocr_models` (cesta nastavená v `read_spz.py`) -
-buď je nech stáhnout znovu (chvíli to trvá), nebo zkopíruj tenhle
-adresář ze starého serveru, ať se vážení hned po startu nezasekne na
-prvním stahování.
+Rozpoznání SPZ přes OCR běží na Tesseractu, ne EasyOCR - EasyOCR
+(torch) na starším HW bez AVX2 v CPU padá se SIGILL, případně první
+stažení modelu z internetu umí viset i hodiny. Tesseract natrénovaná
+data instaluje balíček `tesseract-ocr` rovnou, žádné stahování za
+běhu není potřeba.
 
 ### 11. Oprávnění
 

@@ -77,7 +77,7 @@ return [
     // Soubor, do kterého weighing_daemon.php zapisuje aktuální váhu pro web.
     'live_weight_file' => vahaEnv('VAHA_LIVE_WEIGHT_FILE', '/var/www/vaha/live_weight.txt'),
 
-    // Cesta k read_spz.py pro rozpoznání SPZ přes OCR (EasyOCR).
+    // Cesta k read_spz.py pro rozpoznání SPZ přes OCR (Tesseract).
     'read_spz_script' => vahaEnv('VAHA_READ_SPZ_SCRIPT', __DIR__ . '/read_spz.py'),
 
     // Cesta k read_qr.py pro rozpoznání SPZ přes QR kód nalepený na vozidle.
