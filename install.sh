@@ -1025,7 +1025,16 @@ services:
       - ./mediamtx.yml:/mediamtx.yml:ro
 EOF
 
-(cd /opt/mediamtx && docker compose up -d) || warn "Nepodařilo se spustit MediaMTX kontejner - zkontroluj 'docker compose logs' v /opt/mediamtx."
+# "up -d" sama o sobě kontejner nerestartuje, pokud už běží a samotný
+# docker-compose.yml se nezměnil - změna OBSAHU připojeného
+# mediamtx.yml je pro Compose neviditelná (sleduje jen definici
+# služby/image, ne obsah souborů, co si do kontejneru jen mountne).
+# Bez výslovného restartu by tak kontejner klidně dál běžel se
+# STARÝM API heslem načteným při svém posledním skutečném startu, i
+# když je na disku už zapsané to správné - viz incident: oprava hesla
+# v mediamtx.yml (níž) se na produkci neprojevila, dokud container
+# fakticky nerestartoval.
+(cd /opt/mediamtx && docker compose up -d && docker compose restart) || warn "Nepodařilo se spustit/restartovat MediaMTX kontejner - zkontroluj 'docker compose logs' v /opt/mediamtx."
 
 # doplnit MediaMTX auth do vaha.env
 if ! grep -q "^VAHA_MEDIAMTX_API_USER=" /etc/vaha/vaha.env; then
