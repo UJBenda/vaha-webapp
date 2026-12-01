@@ -67,9 +67,16 @@ try:
         match = re.search(r'([0-9A-Z]{2,3})[\s\-]*([0-9A-Z]{4})', block)
 
         if match:
-            # Složíme to dohromady bez mezer
-            found_plate = match.group(1) + match.group(2)
-            break
+            candidate = match.group(1) + match.group(2)
+            # České SPZ vždy obsahují aspoň jedno písmeno (viz formát
+            # "1AB2345") - bez tyhle podmínky si bez výřezu (viz
+            # "Vybrat oblast" v administraci) OCR klidně splete časové
+            # razítko vypálené kamerou do obrazu (např. "12 2026" ->
+            # "122026") za SPZ, protože je to taky jen shluk číslic,
+            # co padne do stejného vzoru.
+            if re.search(r'[A-Z]', candidate):
+                found_plate = candidate
+                break
 
     if found_plate:
         print(found_plate)
