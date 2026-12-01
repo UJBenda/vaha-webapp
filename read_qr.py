@@ -20,12 +20,22 @@ if len(sys.argv) < 2:
     sys.exit(1)
 
 image_path = sys.argv[1]
+# Nepovinný výřez (poměrné souřadnice 0..1) - viz cameras.ocr_crop_* a
+# runRecognitionScript() ve weighing_lib.php.
+crop = [float(a) for a in sys.argv[2:6]] if len(sys.argv) >= 6 else None
 
 try:
     img = cv2.imread(image_path)
     if img is None:
         print(f"CHYBA: Nelze načíst obrázek {image_path}")
         sys.exit(0)
+
+    if crop is not None:
+        h, w = img.shape[:2]
+        cx, cy, cw, ch = crop
+        x1, y1 = int(cx * w), int(cy * h)
+        x2, y2 = min(w, int((cx + cw) * w)), min(h, int((cy + ch) * h))
+        img = img[y1:y2, x1:x2]
 
     detector = cv2.QRCodeDetector()
 

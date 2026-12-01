@@ -505,8 +505,28 @@ CREATE TABLE IF NOT EXISTS cameras (
     channel VARCHAR(10) NOT NULL DEFAULT '',
     -- Volba hlavní proud/substream (číslování a význam záleží na výrobci
     -- NVR, proto volný text, ne pevná volba) - viz {substream} v šabloně.
-    substream VARCHAR(10) NOT NULL DEFAULT ''
+    substream VARCHAR(10) NOT NULL DEFAULT '',
+    -- Výřez obrazu pro rozpoznávání SPZ (OCR/QR) - poměrné souřadnice
+    -- 0..1 vůči celému snímku, (0,0) = levý horní roh. width/height = 0
+    -- znamená "bez výřezu" (zpracovat celý obrázek) - viz Administrace >
+    -- Kamery > "Vybrat oblast" a readLicensePlate() ve weighing_lib.php.
+    ocr_crop_x REAL NOT NULL DEFAULT 0 CHECK (ocr_crop_x >= 0 AND ocr_crop_x <= 1),
+    ocr_crop_y REAL NOT NULL DEFAULT 0 CHECK (ocr_crop_y >= 0 AND ocr_crop_y <= 1),
+    ocr_crop_width REAL NOT NULL DEFAULT 0 CHECK (ocr_crop_width >= 0 AND ocr_crop_width <= 1),
+    ocr_crop_height REAL NOT NULL DEFAULT 0 CHECK (ocr_crop_height >= 0 AND ocr_crop_height <= 1)
 );
+
+-- CREATE TABLE IF NOT EXISTS výše neupraví existující tabulku, pokud už je
+-- založená ze starší verze schématu bez téhle sady sloupců (viz incident
+-- 24.11. - "column c.channel does not exist" na produkci) - proto se
+-- chybějící sloupce přidávají ještě jednou explicitně, ať je repair
+-- instalace (install.sh znovu nad existující DB) opravdu dožene.
+ALTER TABLE cameras ADD COLUMN IF NOT EXISTS channel VARCHAR(10) NOT NULL DEFAULT '';
+ALTER TABLE cameras ADD COLUMN IF NOT EXISTS substream VARCHAR(10) NOT NULL DEFAULT '';
+ALTER TABLE cameras ADD COLUMN IF NOT EXISTS ocr_crop_x REAL NOT NULL DEFAULT 0;
+ALTER TABLE cameras ADD COLUMN IF NOT EXISTS ocr_crop_y REAL NOT NULL DEFAULT 0;
+ALTER TABLE cameras ADD COLUMN IF NOT EXISTS ocr_crop_width REAL NOT NULL DEFAULT 0;
+ALTER TABLE cameras ADD COLUMN IF NOT EXISTS ocr_crop_height REAL NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS weighings (
     id SERIAL PRIMARY KEY,

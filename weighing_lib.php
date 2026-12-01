@@ -82,8 +82,17 @@ function takeSnapshot(string $rtspUrl, string $storagePath, string $webPrefix): 
 // viz read_qr.py, hledá payload ve tvaru "SPZ:xxxxxxx"), přes OCR
 // (EasyOCR - viz read_spz.py), nebo "both" - nejdřív QR, a pokud auto
 // nemá/nejde přečíst nálepku, spadne zpět na OCR.
-function runRecognitionScript(string $imagePath, string $scriptPath): ?string {
-    $command = sprintf('python3 %s %s 2>&1', escapeshellarg($scriptPath), escapeshellarg($imagePath));
+// $crop (nepovinné): ['x' => float, 'y' => float, 'width' => float, 'height' => float],
+// poměrné souřadnice 0..1 vůči celému snímku - viz cameras.ocr_crop_* a
+// "Vybrat oblast" v administraci. width/height <= 0 = bez výřezu.
+function runRecognitionScript(string $imagePath, string $scriptPath, ?array $crop = null): ?string {
+    $cropArgs = '';
+    if ($crop !== null && $crop['width'] > 0 && $crop['height'] > 0) {
+        $cropArgs = sprintf(' %s %s %s %s',
+            escapeshellarg((string)$crop['x']), escapeshellarg((string)$crop['y']),
+            escapeshellarg((string)$crop['width']), escapeshellarg((string)$crop['height']));
+    }
+    $command = sprintf('python3 %s %s%s 2>&1', escapeshellarg($scriptPath), escapeshellarg($imagePath), $cropArgs);
     $output = [];
     $returnVar = -1;
     exec($command, $output, $returnVar);
@@ -98,9 +107,9 @@ function runRecognitionScript(string $imagePath, string $scriptPath): ?string {
     return $firstLine;
 }
 
-function readLicensePlate(string $imagePath, array $config, string $lprMode): ?string {
+function readLicensePlate(string $imagePath, array $config, string $lprMode, ?array $crop = null): ?string {
     if ($lprMode === 'qr' || $lprMode === 'both') {
-        $spz = runRecognitionScript($imagePath, $config['read_qr_script']);
+        $spz = runRecognitionScript($imagePath, $config['read_qr_script'], $crop);
         if ($spz !== null) {
             return $spz;
         }
@@ -109,7 +118,7 @@ function readLicensePlate(string $imagePath, array $config, string $lprMode): ?s
         }
     }
     if ($lprMode === 'ocr' || $lprMode === 'both') {
-        return runRecognitionScript($imagePath, $config['read_spz_script']);
+        return runRecognitionScript($imagePath, $config['read_spz_script'], $crop);
     }
     return null;
 }
@@ -212,7 +221,8 @@ function insertWeighingReading(PDO $pdo, int $weighingId, float $weight, bool $i
 
 // ----- Foto + SPZ pro všechny aktivní kamery určené k fotografování při vážení -----
 function captureWeighingPhotos(PDO $pdo, int $weighingId, array $config): void {
-    $sql = "SELECT c.id, c.name, c.ip_address, c.username, c.password, c.channel, c.substream, c.is_weighing_photo, c.lpr_mode, t.url_template
+    $sql = "SELECT c.id, c.name, c.ip_address, c.username, c.password, c.channel, c.substream, c.is_weighing_photo, c.lpr_mode,
+                   c.ocr_crop_x, c.ocr_crop_y, c.ocr_crop_width, c.ocr_crop_height, t.url_template
             FROM cameras c
             JOIN camera_templates t ON t.id = c.template_id
             WHERE c.is_active = true AND (c.is_weighing_photo = true OR c.lpr_mode != 'off')
@@ -247,7 +257,13 @@ function captureWeighingPhotos(PDO $pdo, int $weighingId, array $config): void {
         }
 
         if ($camera['lpr_mode'] !== 'off') {
-            $spz = readLicensePlate($snapshot['filesystem_path'], $config, $camera['lpr_mode']);
+            $crop = [
+                'x' => (float)$camera['ocr_crop_x'],
+                'y' => (float)$camera['ocr_crop_y'],
+                'width' => (float)$camera['ocr_crop_width'],
+                'height' => (float)$camera['ocr_crop_height'],
+            ];
+            $spz = readLicensePlate($snapshot['filesystem_path'], $config, $camera['lpr_mode'], $crop);
             if ($spz !== null) {
                 $pdo->prepare('UPDATE weighings SET spz = ? WHERE id = ?')->execute([$spz, $weighingId]);
                 echo "SPZ rozpoznána (kamera '{$camera['name']}', režim '{$camera['lpr_mode']}'): $spz\n";

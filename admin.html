@@ -112,6 +112,36 @@
         #test-modal img { max-width: 100%; border-radius: 4px; }
         #test-modal pre { background: #202124; color: #e8eaed; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 0.8rem; }
 
+        #crop-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+        #crop-modal .modal-box {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            max-width: 800px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        #crop-modal .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #ccc;
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+        }
+        #crop-image-wrap { cursor: crosshair; }
+        #crop-image-wrap img { display: block; max-width: 100%; user-select: none; border-radius: 4px; }
+        #crop-rect { position: absolute; border: 2px solid #1a73e8; background: rgba(26,115,232,0.2); display: none; pointer-events: none; }
+
         .settings-table td:last-child { max-width: 320px; }
     </style>
 </head>
@@ -219,6 +249,17 @@
                                 <option value="qr">QR kód na vozidle</option>
                                 <option value="both">QR kód, při selhání SPZ (OCR)</option>
                             </select>
+                        </div>
+                        <div class="full">
+                            <label>Oblast obrazu pro rozpoznávání (nepovinné)</label>
+                            <div class="hint">Omezí OCR/QR jen na vybranou část snímku - rychlejší a přesnější než prohledávat celý obraz. Prázdné = celý snímek.</div>
+                            <input type="hidden" id="camera-crop-x" value="0">
+                            <input type="hidden" id="camera-crop-y" value="0">
+                            <input type="hidden" id="camera-crop-width" value="0">
+                            <input type="hidden" id="camera-crop-height" value="0">
+                            <div class="hint" id="camera-crop-status" style="margin: 6px 0;">Není nastaveno - zpracovává se celý obrázek.</div>
+                            <button type="button" class="secondary" id="camera-crop-select">Vybrat oblast</button>
+                            <button type="button" class="secondary" id="camera-crop-clear">Zrušit výřez</button>
                         </div>
                     </div>
                     <div id="camera-form-error" class="error"></div>
@@ -434,6 +475,27 @@
                 <button class="secondary" id="test-modal-close">Zavřít</button>
             </div>
             <div id="test-modal-content"></div>
+        </div>
+    </div>
+
+    <div id="crop-modal">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h3 style="margin:0;">Vybrat oblast pro SPZ</h3>
+                <button class="secondary" id="crop-modal-close">Zavřít bez uložení</button>
+            </div>
+            <div id="crop-modal-content">
+                <p class="hint">Tažením myší na snímku vyznač obdélník, kde se na obraze vyskytuje SPZ.</p>
+                <div id="crop-image-wrap" style="position: relative; display: inline-block;">
+                    <img id="crop-image" draggable="false">
+                    <div id="crop-rect"></div>
+                </div>
+                <div id="crop-modal-error" class="error"></div>
+                <div style="margin-top: 16px;">
+                    <button type="button" id="crop-modal-save">Uložit oblast</button>
+                    <button type="button" class="secondary" id="crop-modal-cancel">Zrušit</button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -695,8 +757,141 @@
             document.getElementById('camera-weighing-photo').checked = c ? !!c.is_weighing_photo : false;
             document.getElementById('camera-lpr-mode').value = c ? (c.lpr_mode || 'off') : 'off';
 
+            document.getElementById('camera-crop-x').value = c ? (c.ocr_crop_x || 0) : 0;
+            document.getElementById('camera-crop-y').value = c ? (c.ocr_crop_y || 0) : 0;
+            document.getElementById('camera-crop-width').value = c ? (c.ocr_crop_width || 0) : 0;
+            document.getElementById('camera-crop-height').value = c ? (c.ocr_crop_height || 0) : 0;
+            updateCropStatus();
+            // Živý snímek pro výběr oblasti potřebuje existující kameru (test_camera
+            // bere id z DB) - u nové kamery (ještě neuložené) tlačítko nedává smysl.
+            document.getElementById('camera-crop-select').disabled = !c;
+
             cameraFormWrap.style.display = 'block';
         }
+
+        // ----- Výřez obrazu pro OCR/QR (cameras.ocr_crop_*) -----
+        function updateCropStatus() {
+            const w = parseFloat(document.getElementById('camera-crop-width').value) || 0;
+            const h = parseFloat(document.getElementById('camera-crop-height').value) || 0;
+            const status = document.getElementById('camera-crop-status');
+            if (w <= 0 || h <= 0) {
+                status.textContent = 'Není nastaveno - zpracovává se celý obrázek.';
+            } else {
+                const x = parseFloat(document.getElementById('camera-crop-x').value) || 0;
+                const y = parseFloat(document.getElementById('camera-crop-y').value) || 0;
+                status.textContent = `Nastaveno: od ${Math.round(x * 100)}%/${Math.round(y * 100)}% o velikosti ${Math.round(w * 100)}% × ${Math.round(h * 100)}%.`;
+            }
+        }
+
+        document.getElementById('camera-crop-clear').addEventListener('click', () => {
+            document.getElementById('camera-crop-x').value = 0;
+            document.getElementById('camera-crop-y').value = 0;
+            document.getElementById('camera-crop-width').value = 0;
+            document.getElementById('camera-crop-height').value = 0;
+            updateCropStatus();
+        });
+
+        const cropModal = document.getElementById('crop-modal');
+        const cropImage = document.getElementById('crop-image');
+        const cropImageWrap = document.getElementById('crop-image-wrap');
+        const cropRect = document.getElementById('crop-rect');
+        const cropModalError = document.getElementById('crop-modal-error');
+        let cropDrag = null; // {startX, startY} v souřadnicích crop-image-wrap, px
+
+        function closeCropModal() {
+            cropModal.style.display = 'none';
+            cropDrag = null;
+        }
+        document.getElementById('crop-modal-close').addEventListener('click', closeCropModal);
+        document.getElementById('crop-modal-cancel').addEventListener('click', closeCropModal);
+
+        document.getElementById('camera-crop-select').addEventListener('click', async () => {
+            const id = document.getElementById('camera-id').value;
+            if (!id) return;
+
+            cropModalError.textContent = '';
+            cropRect.style.display = 'none';
+            cropImage.removeAttribute('src');
+            cropModal.style.display = 'flex';
+
+            const { data } = await api('test_camera', { id });
+            if (!data.ok) {
+                cropModalError.textContent = data.error || 'Nepodařilo se stáhnout snímek z kamery';
+                return;
+            }
+            cropImage.src = data.image;
+            cropImage.onload = () => {
+                // Pokud je u kamery už nějaký výřez nastavený, vykresli ho
+                // rovnou jako výchozí obdélník (podle aktuální velikosti
+                // zobrazeného obrázku - ta se po načtení už nemění).
+                const w = parseFloat(document.getElementById('camera-crop-width').value) || 0;
+                const h = parseFloat(document.getElementById('camera-crop-height').value) || 0;
+                if (w > 0 && h > 0) {
+                    const x = parseFloat(document.getElementById('camera-crop-x').value) || 0;
+                    const y = parseFloat(document.getElementById('camera-crop-y').value) || 0;
+                    const iw = cropImage.clientWidth, ih = cropImage.clientHeight;
+                    cropRect.style.left = (x * iw) + 'px';
+                    cropRect.style.top = (y * ih) + 'px';
+                    cropRect.style.width = (w * iw) + 'px';
+                    cropRect.style.height = (h * ih) + 'px';
+                    cropRect.style.display = 'block';
+                } else {
+                    cropRect.style.display = 'none';
+                }
+            };
+        });
+
+        function cropPointerPos(e) {
+            const bounds = cropImageWrap.getBoundingClientRect();
+            const x = Math.max(0, Math.min(cropImage.clientWidth, e.clientX - bounds.left));
+            const y = Math.max(0, Math.min(cropImage.clientHeight, e.clientY - bounds.top));
+            return { x, y };
+        }
+
+        cropImageWrap.addEventListener('mousedown', (e) => {
+            if (!cropImage.clientWidth) return;
+            const pos = cropPointerPos(e);
+            cropDrag = { startX: pos.x, startY: pos.y };
+            cropRect.style.left = pos.x + 'px';
+            cropRect.style.top = pos.y + 'px';
+            cropRect.style.width = '0px';
+            cropRect.style.height = '0px';
+            cropRect.style.display = 'block';
+            e.preventDefault();
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!cropDrag) return;
+            const pos = cropPointerPos(e);
+            const x = Math.min(cropDrag.startX, pos.x);
+            const y = Math.min(cropDrag.startY, pos.y);
+            const w = Math.abs(pos.x - cropDrag.startX);
+            const h = Math.abs(pos.y - cropDrag.startY);
+            cropRect.style.left = x + 'px';
+            cropRect.style.top = y + 'px';
+            cropRect.style.width = w + 'px';
+            cropRect.style.height = h + 'px';
+        });
+
+        window.addEventListener('mouseup', () => {
+            cropDrag = null;
+        });
+
+        document.getElementById('crop-modal-save').addEventListener('click', () => {
+            const iw = cropImage.clientWidth, ih = cropImage.clientHeight;
+            const rectWidth = parseFloat(cropRect.style.width) || 0;
+            const rectHeight = parseFloat(cropRect.style.height) || 0;
+            if (!iw || !ih || rectWidth < 5 || rectHeight < 5) {
+                cropModalError.textContent = 'Nejdřív tažením myší vyznač oblast na snímku.';
+                return;
+            }
+            document.getElementById('camera-crop-x').value = (parseFloat(cropRect.style.left) / iw).toFixed(4);
+            document.getElementById('camera-crop-y').value = (parseFloat(cropRect.style.top) / ih).toFixed(4);
+            document.getElementById('camera-crop-width').value = (rectWidth / iw).toFixed(4);
+            document.getElementById('camera-crop-height').value = (rectHeight / ih).toFixed(4);
+            updateCropStatus();
+            closeCropModal();
+        });
 
         cameraForm.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -716,6 +911,10 @@
                 show_on_dashboard: document.getElementById('camera-dashboard').checked,
                 is_weighing_photo: document.getElementById('camera-weighing-photo').checked,
                 lpr_mode: document.getElementById('camera-lpr-mode').value,
+                ocr_crop_x: document.getElementById('camera-crop-x').value,
+                ocr_crop_y: document.getElementById('camera-crop-y').value,
+                ocr_crop_width: document.getElementById('camera-crop-width').value,
+                ocr_crop_height: document.getElementById('camera-crop-height').value,
             };
 
             const { data } = await api('save_camera', payload);

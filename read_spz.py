@@ -9,6 +9,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 os.environ['EASYOCR_MODULE_PATH'] = '/var/www/vaha/.easyocr_models'
+import cv2
 import easyocr
 
 if len(sys.argv) < 2:
@@ -16,11 +17,28 @@ if len(sys.argv) < 2:
     sys.exit(1)
 
 image_path = sys.argv[1]
+# Nepovinný výřez (poměrné souřadnice 0..1) - viz cameras.ocr_crop_* a
+# runRecognitionScript() ve weighing_lib.php, který tyhle 4 argumenty
+# předává jen když je u kamery nastavená konkrétní oblast pro SPZ.
+crop = [float(a) for a in sys.argv[2:6]] if len(sys.argv) >= 6 else None
+
 reader = easyocr.Reader(['cs', 'en'], gpu=False, verbose=False)
 
 try:
+    image_source = image_path
+    if crop is not None:
+        img = cv2.imread(image_path)
+        if img is None:
+            print(f"CHYBA: Nelze načíst obrázek {image_path}")
+            sys.exit(0)
+        h, w = img.shape[:2]
+        cx, cy, cw, ch = crop
+        x1, y1 = int(cx * w), int(cy * h)
+        x2, y2 = min(w, int((cx + cw) * w)), min(h, int((cy + ch) * h))
+        image_source = img[y1:y2, x1:x2]
+
     # paragraph=True nám zajistí, že to čte po řádcích/blocích
-    results = reader.readtext(image_path, detail=0, paragraph=True)
+    results = reader.readtext(image_source, detail=0, paragraph=True)
     
     found_plate = ""
     

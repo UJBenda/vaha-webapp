@@ -123,6 +123,15 @@ switch ($action) {
             $lprMode = 'off';
         }
 
+        // Výřez pro OCR/QR (poměrné souřadnice 0..1) - width/height 0 =
+        // bez výřezu. clamp() ochrání CHECK constraint v DB před špatným
+        // vstupem z klienta (vadný JS, ruční curl apod.).
+        $clamp01 = fn($v) => max(0.0, min(1.0, (float)$v));
+        $cropX = $clamp01($input['ocr_crop_x'] ?? 0);
+        $cropY = $clamp01($input['ocr_crop_y'] ?? 0);
+        $cropWidth = $clamp01($input['ocr_crop_width'] ?? 0);
+        $cropHeight = $clamp01($input['ocr_crop_height'] ?? 0);
+
         if ($name === '' || $ip === '' || $username === '' || empty($templateId)) {
             respond(['ok' => false, 'error' => 'Chybí povinné pole (jméno, šablona, IP, uživatel)'], 400);
         }
@@ -135,21 +144,25 @@ switch ($action) {
                 $password = (string)$stmt->fetchColumn();
             }
             $sql = "UPDATE cameras SET name=?, template_id=?, ip_address=?, username=?, password=?,
-                    is_active=?, is_weighing_photo=?, lpr_mode=?, show_on_dashboard=?, channel=?, substream=? WHERE id=?";
+                    is_active=?, is_weighing_photo=?, lpr_mode=?, show_on_dashboard=?, channel=?, substream=?,
+                    ocr_crop_x=?, ocr_crop_y=?, ocr_crop_width=?, ocr_crop_height=? WHERE id=?";
             $pdo->prepare($sql)->execute([
                 $name, $templateId, $ip, $username, $password,
-                $isActive, $isWeighingPhoto, $lprMode, $showOnDashboard, $channel, $substream, $id,
+                $isActive, $isWeighingPhoto, $lprMode, $showOnDashboard, $channel, $substream,
+                $cropX, $cropY, $cropWidth, $cropHeight, $id,
             ]);
         } else {
             if ($password === '') {
                 respond(['ok' => false, 'error' => 'Heslo je povinné u nové kamery'], 400);
             }
             $sql = "INSERT INTO cameras (name, template_id, ip_address, username, password,
-                    is_active, is_weighing_photo, lpr_mode, show_on_dashboard, channel, substream)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    is_active, is_weighing_photo, lpr_mode, show_on_dashboard, channel, substream,
+                    ocr_crop_x, ocr_crop_y, ocr_crop_width, ocr_crop_height)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             $pdo->prepare($sql)->execute([
                 $name, $templateId, $ip, $username, $password,
                 $isActive, $isWeighingPhoto, $lprMode, $showOnDashboard, $channel, $substream,
+                $cropX, $cropY, $cropWidth, $cropHeight,
             ]);
         }
 
