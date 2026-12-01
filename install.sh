@@ -864,8 +864,17 @@ fi
 
 info "Nastavuji MediaMTX (Docker)..."
 mkdir -p /opt/mediamtx
+# Při repair/pokračování existující instalace znovu použít stávající
+# API heslo z vaha.env, ne vygenerovat nové - jinak se accoun v
+# mediamtx.yml (přepsaném níže) rozejde s tím, co appka posílá (viz
+# incident: "HTTP 401 authentication error" po opakovaném spuštění
+# install.sh - mediamtx.yml dostal nové heslo, ale blok o pár řádků
+# níž ho do vaha.env nezapsal znovu, protože tam už jedno bylo).
 MEDIAMTX_API_USER="vaha_api"
-MEDIAMTX_API_PASS=$(random_token)
+MEDIAMTX_API_PASS=$(read_env_value "$VAHA_ENV_FILE" VAHA_MEDIAMTX_API_PASS)
+if [ -z "$MEDIAMTX_API_PASS" ]; then
+    MEDIAMTX_API_PASS=$(random_token)
+fi
 
 cat > /opt/mediamtx/mediamtx.yml <<EOF
 # Základní konfigurace MediaMTX pro vaha-webapp. Cesty (paths) pro
