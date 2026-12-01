@@ -317,6 +317,14 @@ if [ "$USE_HTTPS" -eq 1 ]; then
             SSL_MODE="copy"
             SSL_CERT_SRC=$(ask "Cesta k existujícímu certifikátu (fullchain.pem)" "")
             SSL_KEY_SRC=$(ask "Cesta k existujícímu klíči (privkey.pem)" "")
+            if [ -z "$SSL_CERT_SRC" ] || [ -z "$SSL_KEY_SRC" ]; then
+                fail "Cesta k certifikátu/klíči nesmí být prázdná."
+                exit 1
+            fi
+            if [ ! -f "$SSL_CERT_SRC" ] || [ ! -f "$SSL_KEY_SRC" ]; then
+                fail "Soubor nenalezen - zkontroluj cesty: '$SSL_CERT_SRC', '$SSL_KEY_SRC'."
+                exit 1
+            fi
             ;;
         *) fail "Neplatná volba."; exit 1 ;;
     esac

@@ -22,7 +22,17 @@ crop = [float(a) for a in sys.argv[2:6]] if len(sys.argv) >= 6 else None
 
 # Jen velká písmena, čísla a pomlčka - SPZ nic jiného neobsahuje, a
 # omezení abecedy Tesseractu dost pomáhá přesnosti.
-TESSERACT_CONFIG = '--psm 7 -c tessedit_char_whitelist=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-'
+#
+# --psm (page segmentation mode) musí sedět na to, co je na vstupu:
+# 7 = "jeden řádek textu" - platí jen pro výřez těsně kolem SPZ. Na
+# celé, neořezané fotce (karoserie, pozadí...) je tenhle předpoklad
+# špatně a Tesseract nenajde vůbec nic (ověřeno na testovacím snímku
+# s "rozházeným" pozadím) - tam použijeme 11 ("sparse text", hledá
+# kousky textu kdekoliv v obraze), i když to je u Tesseractu (na
+# rozdíl od EasyOCR) pořád výrazně méně spolehlivé než mít nastavený
+# výřez - viz Administrace > Kamery > "Vybrat oblast".
+TESSERACT_PSM = 7 if crop is not None else 11
+TESSERACT_CONFIG = f'--psm {TESSERACT_PSM} -c tessedit_char_whitelist=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-'
 
 try:
     img = cv2.imread(image_path)
