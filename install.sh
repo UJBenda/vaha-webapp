@@ -17,12 +17,34 @@
 # Je navržený jako idempotentní, kde to dává smysl (dá se spustit znovu
 # po opravě chyby), ale NENÍ to migrační nástroj - na čistou instalaci,
 # ne na přenos existujících dat ze starého serveru (na to viz README.md).
+#
+#   ./install.sh --update
+#
+# Needs an existing /etc/vaha/vaha.env - bez otázek znovu použije
+# všechno stávající nastavení (DB, hostname, IP rozsahy, certifikát,
+# ufw stav...) a jen dožene/opraví zbylé kroky (schéma DB, systemd
+# jednotky, MediaMTX, oprávnění, cron, ufw pravidla) podle aktuální
+# verze tohohle skriptu - užitečné po `git pull`, kdy nechceš znovu
+# procházet celé interaktivní menu. Certifikát se v tomhle režimu nikdy
+# negeneruje ani nemění, jen se zjistí, co už je na disku, a použije se.
 
 set -euo pipefail
 
 # Na minimálních instalacích (netinstall) bývá PATH jako root ořezaný a
 # nemusí obsahovat /usr/sbin, kde bydlí runuser/a2enmod/apache2ctl apod.
 export PATH="/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+AUTO_MODE=0
+case "${1:-}" in
+    --update|--yes|-y) AUTO_MODE=1 ;;
+    -h|--help)
+        echo "Použití: $0 [--update]"
+        echo "  (bez přepínače)  interaktivní instalace/oprava - ptá se na vše"
+        echo "  --update         bez otázek znovu použít stávající nastavení z"
+        echo "                   /etc/vaha/vaha.env a jen dohnat/opravit zbylé kroky"
+        exit 0
+        ;;
+esac
 
 # ----- Pomocné funkce -----
 
@@ -35,7 +57,14 @@ fail()  { echo -e "${C_RED}✗ $*${C_RESET}"; }
 
 ask() {
     # ask "otázka" "výchozí_hodnota" -> echo odpověď
+    # V --update režimu (AUTO_MODE=1) se nic nečte ze vstupu - rovnou se
+    # vrátí výchozí hodnota (ta u každého volání níž pochází z
+    # RECOVERED_* = stávajícího /etc/vaha/vaha.env, viz recover_previous_settings()).
     local prompt="$1" default="${2:-}" answer
+    if [ "$AUTO_MODE" -eq 1 ]; then
+        echo "$default"
+        return
+    fi
     if [ -n "$default" ]; then
         read -r -p "$prompt [$default]: " answer
         echo "${answer:-$default}"
@@ -47,7 +76,15 @@ ask() {
 
 ask_secret() {
     # ask_secret "otázka" -> echo odpověď (skrytý vstup, bez výchozí hodnoty)
+    # Nemá výchozí hodnotu, takže v --update režimu nejde zodpovědět
+    # automaticky - pokud se sem skript dostane, znamená to, že
+    # stávající heslo chybí/nejde znovu použít, což je chyba na
+    # zastavení, ne něco, co jde tiše vymyslet za uživatele.
     local prompt="$1" answer
+    if [ "$AUTO_MODE" -eq 1 ]; then
+        fail "$prompt: v režimu --update není interaktivní vstup možný a stávající hodnotu nemám odkud vzít."
+        exit 1
+    fi
     read -r -s -p "$prompt: " answer
     echo >&2
     echo "$answer"
@@ -56,6 +93,9 @@ ask_secret() {
 ask_yn() {
     # ask_yn "otázka" "y|n (default)" -> vrátí 0 (ano) nebo 1 (ne)
     local prompt="$1" default="${2:-y}" answer
+    if [ "$AUTO_MODE" -eq 1 ]; then
+        case "$default" in [Yy]*) return 0 ;; *) return 1 ;; esac
+    fi
     while true; do
         read -r -p "$prompt [${default}]: " answer
         answer="${answer:-$default}"
@@ -81,6 +121,11 @@ read_env_value() {
 
 if [ "$(id -u)" -ne 0 ]; then
     fail "Spusť jako root - buď rovnou ./install.sh (pokud jsi přihlášený jako root), nebo sudo ./install.sh."
+    exit 1
+fi
+
+if [ "$AUTO_MODE" -eq 1 ] && [ ! -f /etc/vaha/vaha.env ]; then
+    fail "--update vyžaduje existující instalaci (/etc/vaha/vaha.env neexistuje) - pro první instalaci spusť ./install.sh bez přepínače."
     exit 1
 fi
 
@@ -195,16 +240,22 @@ INSTALL_MODE="fresh"
 
 if [ -f "$VAHA_ENV_FILE" ]; then
     recover_previous_settings
-    warn "Nalezena existující instalace ($VAHA_ENV_FILE už existuje) - možná z předchozího přerušeného běhu."
-    echo
-    echo "Co chceš udělat?"
-    echo "  1) Pokračovat/opravit - použít stávající nastavení jako výchozí hodnoty"
-    echo "     (Enter = ponechat) a doběhnout/opravit zbylé kroky"
-    echo "  2) Začít znovu - nejdřív zazálohovat starou instalaci (DB + soubory +"
-    echo "     konfigurace do /root/vaha_backup_*), pak čistá instalace"
-    echo "  3) Začít znovu BEZ zálohy - starou instalaci rovnou smazat"
-    echo "  4) Zrušit"
-    resume_choice=$(ask "Volba" "1")
+    if [ "$AUTO_MODE" -eq 1 ]; then
+        INSTALL_MODE="resume"
+        info "Režim --update: znovu používám stávající nastavení z $VAHA_ENV_FILE, bez otázek."
+        resume_choice="1"
+    else
+        warn "Nalezena existující instalace ($VAHA_ENV_FILE už existuje) - možná z předchozího přerušeného běhu."
+        echo
+        echo "Co chceš udělat?"
+        echo "  1) Pokračovat/opravit - použít stávající nastavení jako výchozí hodnoty"
+        echo "     (Enter = ponechat) a doběhnout/opravit zbylé kroky"
+        echo "  2) Začít znovu - nejdřív zazálohovat starou instalaci (DB + soubory +"
+        echo "     konfigurace do /root/vaha_backup_*), pak čistá instalace"
+        echo "  3) Začít znovu BEZ zálohy - starou instalaci rovnou smazat"
+        echo "  4) Zrušit"
+        resume_choice=$(ask "Volba" "1")
+    fi
     case "$resume_choice" in
         1)
             INSTALL_MODE="resume"
@@ -290,14 +341,41 @@ ip_ranges_str=$(ask "Povolené IP rozsahy" "$RECOVERED_IP_RANGES")
 read -r -a ALLOWED_IP_RANGES <<< "$ip_ranges_str"
 
 USE_HTTPS=1
-if ! ask_yn "Nastavit appku na HTTPS (443) - doporučeno, vyžaduje certifikát? Ne = jen HTTP (80)" "y"; then
-    USE_HTTPS=0
-fi
-
 SSL_MODE=""
 SSL_CERT_SRC=""
 SSL_KEY_SRC=""
-if [ "$USE_HTTPS" -eq 1 ]; then
+SSL_CERT_PATH=""
+SSL_KEY_PATH=""
+
+if [ "$AUTO_MODE" -eq 1 ]; then
+    # Uživatel výslovně chtěl "nech i certifikáty" - v --update režimu se
+    # certifikát nikdy negeneruje ani neřeší otázkou, jen se zjistí, co
+    # už je na disku (self-signed/zkopírovaný na stejném místě, nebo
+    # Let's Encrypt pod tímhle hostname), a beze změny znovu použije -
+    # viz case "$SSL_MODE" o pár řádků níž (existing = no-op) a sekce 7
+    # (Apache vhost), kde SSL_MODE != "letsencrypt" stačí k tomu, aby se
+    # certbot znovu nespouštěl.
+    if [ -f /etc/ssl/vaha/fullchain.pem ] && [ -f /etc/ssl/vaha/privkey.pem ]; then
+        SSL_MODE="existing"
+        SSL_CERT_PATH=/etc/ssl/vaha/fullchain.pem
+        SSL_KEY_PATH=/etc/ssl/vaha/privkey.pem
+    elif [ -f "/etc/letsencrypt/live/$HOSTNAME/fullchain.pem" ]; then
+        SSL_MODE="existing"
+        SSL_CERT_PATH="/etc/letsencrypt/live/$HOSTNAME/fullchain.pem"
+        SSL_KEY_PATH="/etc/letsencrypt/live/$HOSTNAME/privkey.pem"
+    else
+        USE_HTTPS=0
+    fi
+    if [ "$USE_HTTPS" -eq 1 ]; then
+        ok "HTTPS: ponechávám stávající certifikát ($SSL_CERT_PATH)."
+    else
+        warn "HTTPS: nenašel jsem žádný existující certifikát, appka poběží jen na HTTP."
+    fi
+elif ! ask_yn "Nastavit appku na HTTPS (443) - doporučeno, vyžaduje certifikát? Ne = jen HTTP (80)" "y"; then
+    USE_HTTPS=0
+fi
+
+if [ "$AUTO_MODE" -eq 0 ] && [ "$USE_HTTPS" -eq 1 ]; then
     echo
     echo "Jak získat SSL certifikát?"
     echo "  1) Let's Encrypt (certbot) - vyžaduje, aby doména '$HOSTNAME' už teď"
@@ -361,7 +439,16 @@ if ask_yn "Nastavit noční automatickou zálohu (DB + appka + konfigurace, do /
 fi
 
 SETUP_UFW=0
-if ask_yn "Nastavit firewall (ufw) - povolit jen SSH/80/443?" "n"; then
+if [ "$AUTO_MODE" -eq 1 ]; then
+    # Výchozí odpověď na tuhle otázku je "n" (neptej se, jestli ufw
+    # zapnout, kdyby ho uživatel neměl) - ale v --update režimu se
+    # neptáme vůbec, takže se rozhodneme podle toho, co už běží: pokud
+    # má ufw aktivní, dožeň/oprav jeho pravidla (hlavně 8189/udp pro
+    # WebRTC - viz incident listopad 2026), jinak ho nezapínej sám od sebe.
+    if ufw status 2>/dev/null | grep -q "^Status: active"; then
+        SETUP_UFW=1
+    fi
+elif ask_yn "Nastavit firewall (ufw) - povolit jen SSH/80/443?" "n"; then
     SETUP_UFW=1
 fi
 
@@ -621,12 +708,17 @@ ok "/etc/vaha/vaha.env zapsán."
 # ===========================================================
 # 6) SSL certifikát
 # ===========================================================
-
-SSL_CERT_PATH=""
-SSL_KEY_PATH=""
+#
+# SSL_CERT_PATH/SSL_KEY_PATH se nastavují tady NEBO (v --update režimu)
+# už dřív při detekci existujícího certifikátu - proto se tu neinicializují
+# znovu na prázdno, jinak by se "existing" větev níž přepsala.
 
 if [ "$USE_HTTPS" -eq 1 ]; then
     case "$SSL_MODE" in
+        existing)
+            # --update režim - certifikát už byl nalezený a cesty
+            # nastavené dřív, tady se nic nemění (viz sekce 5 výše).
+            ;;
         selfsigned)
             info "Generuji self-signed certifikát..."
             mkdir -p /etc/ssl/vaha
